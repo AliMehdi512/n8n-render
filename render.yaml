@@ -1,0 +1,134 @@
+# =============================================================================
+# n8n Self-Hosted on Render.com - Blueprint (Infrastructure as Code)
+# =============================================================================
+# 
+# This file defines all Render resources needed to run n8n:
+#   1. A Web Service running the official n8n Docker image
+#   2. A Render PostgreSQL database for persistent workflow/credentials storage
+#   3. A Persistent Disk for encryption keys and other n8n data
+#
+# HOW TO DEPLOY:
+#   1. Push this repo to GitHub/GitLab
+#   2. Go to https://dashboard.render.com/blueprints
+#   3. Click "New Blueprint Instance"
+#   4. Connect your repo containing this render.yaml
+#   5. Fill in the prompted secret values (N8N_ENCRYPTION_KEY)
+#   6. Click "Apply"
+#
+# =============================================================================
+
+services:
+  # -------------------------------------------------------------------------
+  # n8n Web Service
+  # -------------------------------------------------------------------------
+  - type: web
+    name: n8n
+    runtime: image
+    image:
+      url: docker.n8n.io/n8nio/n8n:latest
+    plan: starter  # $7/mo - 512MB RAM, 0.5 CPU. Upgrade to "standard" ($25/mo) for production.
+    region: oregon  # Options: oregon, ohio, virginia, frankfurt, singapore
+    healthCheckPath: /healthz
+
+    # Persistent disk for n8n encryption keys, logs, and config
+    # IMPORTANT: This ensures your encryption key and other critical data
+    # survive across deploys and restarts.
+    disk:
+      name: n8n-data
+      mountPath: /home/node/.n8n
+      sizeGB: 1  # Start small, you can increase later (can't decrease)
+
+    # Environment variables
+    envVars:
+      # ── Core Settings ──────────────────────────────────────────────────
+      - key: N8N_PORT
+        value: "10000"  # Render expects port 10000 for web services by default, but n8n defaults to 5678
+
+      - key: N8N_PROTOCOL
+        value: https
+
+      # This will be auto-filled after deploy. You MUST update this manually
+      # in the Render Dashboard after your first deploy with your actual URL.
+      # Format: https://your-service-name.onrender.com
+      - key: N8N_HOST
+        sync: false  # Will prompt you during setup
+
+      - key: WEBHOOK_URL
+        sync: false  # Will prompt you during setup - same as N8N_HOST URL
+
+      # ── Database (PostgreSQL) ──────────────────────────────────────────
+      - key: DB_TYPE
+        value: postgresdb
+
+      - key: DB_POSTGRESDB_HOST
+        fromDatabase:
+          name: n8n-db
+          property: host
+
+      - key: DB_POSTGRESDB_PORT
+        fromDatabase:
+          name: n8n-db
+          property: port
+
+      - key: DB_POSTGRESDB_DATABASE
+        fromDatabase:
+          name: n8n-db
+          property: database
+
+      - key: DB_POSTGRESDB_USER
+        fromDatabase:
+          name: n8n-db
+          property: user
+
+      - key: DB_POSTGRESDB_PASSWORD
+        fromDatabase:
+          name: n8n-db
+          property: password
+
+      # ── Security ───────────────────────────────────────────────────────
+      # CRITICAL: Set a strong, unique encryption key.
+      # This encrypts your stored credentials. If you lose it, you lose
+      # access to all saved credentials!
+      # Generate one with: openssl rand -hex 32
+      - key: N8N_ENCRYPTION_KEY
+        sync: false  # Will prompt you during setup
+
+      - key: N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS
+        value: "true"
+
+      # ── Task Runners (recommended by n8n) ──────────────────────────────
+      - key: N8N_RUNNERS_ENABLED
+        value: "true"
+
+      # ── Timezone ───────────────────────────────────────────────────────
+      - key: GENERIC_TIMEZONE
+        value: UTC  # Change to your timezone, e.g., America/New_York, Europe/Berlin
+
+      - key: TZ
+        value: UTC  # Should match GENERIC_TIMEZONE
+
+      # ── Execution Settings ─────────────────────────────────────────────
+      # Save execution data for debugging (set to false to save DB space)
+      - key: EXECUTIONS_DATA_SAVE_ON_SUCCESS
+        value: "all"
+
+      - key: EXECUTIONS_DATA_SAVE_ON_ERROR
+        value: "all"
+
+      # Auto-prune old execution data (recommended for disk space)
+      - key: EXECUTIONS_DATA_PRUNE
+        value: "true"
+
+      - key: EXECUTIONS_DATA_MAX_AGE
+        value: "168"  # Hours (168 = 7 days)
+
+# ---------------------------------------------------------------------------
+# PostgreSQL Database
+# ---------------------------------------------------------------------------
+databases:
+  - name: n8n-db
+    plan: basic-256mb  # Free tier available but expires after 90 days. basic-256mb is $7/mo.
+    region: oregon     # Must match the web service region for best performance
+    databaseName: n8n
+    user: n8n
+    postgresMajorVersion: "16"

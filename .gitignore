@@ -1,0 +1,15 @@
+# Secrets - never commit this file
+.env
+*.env.local
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Docker
+docker-compose.override.yml
+prmpts
